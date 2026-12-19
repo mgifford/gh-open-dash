@@ -55,7 +55,7 @@ function RepoStarsChart({ data }) {
   }, [data]);
 
   if (!chartData) {
-    return <div className="chart-placeholder">No repository star data available yet. Data will appear after collection runs.</div>;
+    return null;
   }
 
   const options = {

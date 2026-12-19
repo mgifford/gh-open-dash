@@ -21,14 +21,7 @@ ChartJS.register(LinearScale, PointElement, Tooltip, Legend);
  */
 function DependencyHealthChart({ data }) {
   if (!data || !data.ecosystems || !data.ecosystems.repositories || data.ecosystems.repositories.length === 0) {
-    return (
-      <div className="chart-container">
-        <h3>🔗 Repository Dependencies & Impact</h3>
-        <p className="no-data">
-          No Ecosyste.ms dependency data available yet.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   // Filter repos with dependency data
@@ -37,12 +30,7 @@ function DependencyHealthChart({ data }) {
   );
 
   if (reposWithDeps.length === 0) {
-    return (
-      <div className="chart-container">
-        <h3>🔗 Repository Dependencies & Impact</h3>
-        <p className="no-data">No dependency data available</p>
-      </div>
-    );
+    return null;
   }
 
   // Group by language and create color mapping

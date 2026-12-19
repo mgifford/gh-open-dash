@@ -93,12 +93,9 @@ test('RepositoryHealthChart shows health scores when data is available', () => {
   expect(screen.getByTestId('health-bar-chart')).toBeDefined();
 });
 
-test('RepositoryHealthChart shows message when no data', () => {
+test('RepositoryHealthChart renders nothing when no data', () => {
   const { container } = render(<RepositoryHealthChart data={{}} />);
-  
-  const messages = screen.getAllByText(/No Ecosyste\.ms data available yet/i);
-  expect(messages.length).toBeGreaterThan(0);
-  expect(screen.getByText(/collectEcosystemsData/i)).toBeDefined();
+  expect(container.firstChild).toBeNull();
 });
 
 test('DependencyHealthChart shows bubble chart when data is available', () => {
@@ -108,13 +105,12 @@ test('DependencyHealthChart shows bubble chart when data is available', () => {
   expect(screen.getByTestId('dependency-bubble-chart')).toBeDefined();
 });
 
-test('DependencyHealthChart shows message when no data', () => {
+test('DependencyHealthChart renders nothing when no data', () => {
   const { container } = render(<DependencyHealthChart data={{}} />);
-  
-  expect(screen.getByText(/No Ecosyste\.ms dependency data available yet/i)).toBeDefined();
+  expect(container.firstChild).toBeNull();
 });
 
-test('DependencyHealthChart shows message when no dependency data', () => {
+test('DependencyHealthChart renders nothing when no dependency data', () => {
   const noDepsData = {
     ecosystems: {
       repositories: [
@@ -128,8 +124,7 @@ test('DependencyHealthChart shows message when no dependency data', () => {
     }
   };
   const { container } = render(<DependencyHealthChart data={noDepsData} />);
-  
-  expect(screen.getByText(/No dependency data available/i)).toBeDefined();
+  expect(container.firstChild).toBeNull();
 });
 
 test('CommunityEngagement shows metrics when data is available', () => {
@@ -152,10 +147,9 @@ test('CommunityEngagement calculates aggregate metrics correctly', () => {
   expect(screen.getByText(/60 open · 290 closed/i)).toBeDefined();
 });
 
-test('CommunityEngagement shows message when no data', () => {
+test('CommunityEngagement renders nothing when no data', () => {
   const { container } = render(<CommunityEngagement data={{}} />);
-  
-  expect(screen.getByText(/No Ecosyste\.ms community data available yet/i)).toBeDefined();
+  expect(container.firstChild).toBeNull();
 });
 
 test('CommunityEngagement displays top repositories table', () => {
@@ -183,7 +177,7 @@ test('CommunityEngagement shows health scores with color coding', () => {
 // ---------------------------------------------------------------------------
 
 describe('RepositoryHealthChart – edge cases', () => {
-  test('shows "No health score data" when all repos have null health_score', () => {
+  test('renders nothing when all repos have null health_score', () => {
     const dataNoScores = {
       ecosystems: {
         repositories: [
@@ -192,8 +186,8 @@ describe('RepositoryHealthChart – edge cases', () => {
         ],
       },
     };
-    render(<RepositoryHealthChart data={dataNoScores} />);
-    expect(screen.getByText(/No health score data available/i)).toBeDefined();
+    const { container } = render(<RepositoryHealthChart data={dataNoScores} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('renders legend text describing health score tiers', () => {
@@ -263,7 +257,7 @@ describe('DependencyHealthChart – edge cases', () => {
     expect(screen.getByText(/Bubble size represents health score/i)).toBeDefined();
   });
 
-  test('shows "No dependency data" when repos have zero dependency and zero dependent counts', () => {
+  test('renders nothing when repos have zero dependency and zero dependent counts', () => {
     const allZeroData = {
       ecosystems: {
         repositories: [
@@ -271,8 +265,8 @@ describe('DependencyHealthChart – edge cases', () => {
         ],
       },
     };
-    render(<DependencyHealthChart data={allZeroData} />);
-    expect(screen.getByText(/No dependency data available/i)).toBeDefined();
+    const { container } = render(<DependencyHealthChart data={allZeroData} />);
+    expect(container.firstChild).toBeNull();
   });
 });
 

@@ -23,7 +23,7 @@ ChartJS.register(
 
 function IssuesPRsRatioChart({ data, weeks, selectedAuthor = 'all' }) {
   if (!data || !weeks || weeks.length === 0) {
-    return <div className="chart-placeholder">No data available</div>;
+    return null;
   }
 
   const seriesData = data.series || [];

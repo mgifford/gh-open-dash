@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
 import { beforeEach, afterEach, test, expect, vi } from 'vitest';
 import App from '../App.jsx';
 
@@ -89,6 +89,121 @@ test('renders app and shows All Metrics heading by default', async () => {
   expect(screen.getByText(/Weekly Trend:/i)).toBeDefined();
   // ensure the Metric select contains All Metrics option
   expect(screen.getByRole('combobox', { name: /Metric:/i })).toBeDefined();
+});
+
+test('explains each card and hides sections with no data', async () => {
+  render(<App />);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+  // The sample dataset has no workflow, health, dependency, star or PR-detail data.
+  expect(screen.queryByRole('heading', { name: 'GitHub Actions Workflow Runs' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Repository Health' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Dependencies & Impact' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Open Contributions Descriptors' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Repository Stars' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'PR Merge Time & Size' })).toBeNull();
+  expect(screen.queryByText(/No workflow run data available/i)).toBeNull();
+  expect(screen.queryByText(/No health score data available/i)).toBeNull();
+  expect(screen.queryByText(/No dependency data available/i)).toBeNull();
+  expect(screen.queryByText(/No open-contributions data available/i)).toBeNull();
+
+  expect(screen.getByRole('heading', { name: 'About these measures' })).toBeDefined();
+  expect(screen.getByText(/What this dashboard can measure/i)).toBeDefined();
+
+  const totalCard = screen.getByRole('heading', { name: 'Total Contributions' }).closest('.metric-card');
+  const summary = totalCard.querySelector('details.metric-details summary');
+  const details = totalCard.querySelector('details.metric-details');
+
+  expect(summary.textContent).toContain('What this means');
+  expect(summary.textContent).toContain('Total Contributions');
+  expect(details.open).toBe(false);
+  expect(within(totalCard).getByText(/Follows the Metric, Range and Contributor type/i)).toBeDefined();
+  expect(within(totalCard).getByRole('link', { name: 'View the weekly trend' }).getAttribute('href')).toBe('#weekly-trend');
+
+  fireEvent.click(summary);
+  expect(details.open).toBe(true);
+});
+
+test('shows sections that have content and adds the workflow runs card', async () => {
+  const metricsWithAllSections = {
+    ...sampleMetrics,
+    ecosystems: {
+      repositories: [
+        {
+          repo: 'civicactions/project-a',
+          health_score: 80,
+          maintenance_status: 'active',
+          language: 'JavaScript',
+          dependency_count: 4,
+          dependent_repos_count: 5,
+          license: 'MIT',
+          topics: [],
+        },
+      ],
+      issue_stats: [
+        {
+          repo: 'civicactions/project-a',
+          total_issues: 5,
+          open_issues: 1,
+          closed_issues: 4,
+          avg_time_to_close: 10,
+          avg_comments_per_issue: 2,
+        },
+      ],
+      commit_stats: [
+        {
+          repo: 'civicactions/project-a',
+          total_commits: 100,
+          total_committers: 3,
+          avg_commits_per_week: 5,
+          last_commit_at: '2025-12-08T00:00:00Z',
+        },
+      ],
+    },
+    workflow_runs: [
+      { week_start: '2025-12-08', repo: 'civicactions/project-a', workflow_name: 'CI', run_count: 4 },
+    ],
+    repo_stars: [
+      { week_start: '2025-12-08', repo: 'civicactions/project-a', stars: 12 },
+    ],
+    pr_details: [
+      {
+        week_start: '2025-12-08',
+        author: 'bob',
+        repo: 'civicactions/project-a',
+        pr_number: 1,
+        merge_time_hours: 24,
+        total_changes: 15,
+        was_merged: true,
+        was_closed_without_merge: false,
+      },
+    ],
+    open_contributions: [
+      {
+        repo: 'civicactions/project-a',
+        has_descriptor: true,
+        descriptor: { name: 'Example project', contact: 'maintainers' },
+      },
+    ],
+  };
+
+  global.fetch = vi.fn(() => Promise.resolve({
+    ok: true,
+    text: () => Promise.resolve(JSON.stringify(metricsWithAllSections)),
+    json: () => Promise.resolve(metricsWithAllSections),
+  }));
+
+  render(<App />);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+  expect(screen.getByRole('heading', { name: 'GitHub Actions Workflow Runs' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Repository Health' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Dependencies & Impact' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Open Contributions Descriptors' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Community Engagement' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Repository Stars' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'PR Merge Time & Size' })).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Workflow Runs' })).toBeDefined();
 });
 
 test('shows collection mode CLI suggestion', async () => {
