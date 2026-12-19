@@ -1,14 +1,17 @@
 name: Site tests
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'site/**'
       - 'scripts/**'
+      - '.github/workflows/site-tests.yml'
   pull_request:
     paths:
       - 'site/**'
       - 'scripts/**'
+      - '.github/workflows/site-tests.yml'
 
 jobs:
   test:
@@ -19,6 +22,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Install root dependencies
+        run: npm ci
       - name: Run collector unit tests
         run: node --test scripts/__tests__/*.test.mjs
       - name: Install dependencies
