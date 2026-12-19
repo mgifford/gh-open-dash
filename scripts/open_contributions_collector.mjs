@@ -11,6 +11,8 @@
  * the structured contribution metadata they contain.
  */
 
+import { trackedFetch } from './request_accounting.mjs';
+
 const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 2000;
 const RATE_LIMIT_DELAY_MS = 500; // 0.5 s between requests to stay safe
@@ -35,7 +37,7 @@ async function fetchOpenContributions(repo, token) {
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     let res;
     try {
-      res = await fetch(url, { headers });
+      res = await trackedFetch(url, { headers });
     } catch (err) {
       console.warn(`[open-contributions] Network error for ${repo}: ${err.message}`);
       if (attempt < MAX_RETRIES - 1) {

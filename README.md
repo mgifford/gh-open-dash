@@ -71,6 +71,9 @@ This system allows you to publish metrics without exposing private data or hitti
     *   Runs on a scheduled GitHub Action (daily/weekly configurable).
     *   Queries GitHub GraphQL API for PRs and Issues in your allowed org list.
     *   Caches weekly results in SQLite and resumes interrupted weeks from per-metric checkpoints.
+    *   Collects created and closed activity with one search each per context and date range
+        (issues and PRs together, merged PRs derived from closed PRs) and logs requests
+        by host/method plus the lowest rate-limit reading seen.
     *   Filters for repositories with Open Source licenses (SPDX allowlist).
     *   Stores counts in a local SQLite database (`data/participation.sqlite`) incrementally.
     *   Exports aggregated anonymous JSON metrics to `data/metrics.json`.
@@ -196,6 +199,10 @@ npm install
     node scripts/update_sqlite.mjs --dry-run
     ```
     This reports how many weeks are fully collected, partially checkpointed, and still pending in the configured history window.
+
+    Each run ends with a `[requests]` summary: request attempts by host and method,
+    plus the lowest primary rate-limit reading seen per host/resource (including
+    GraphQL points). Use those lines to measure collection changes.
 
 3.  Export the metrics JSON:
     ```bash
@@ -402,7 +409,7 @@ This project is committed to transparency about AI usage. Below is a record of A
 | [GitHub Copilot](https://github.com/features/copilot) (Coding Agent) | Claude Sonnet (via GitHub Copilot) | Used to write and refactor code, generate documentation, implement new features, and review pull requests throughout the development of this project. |
 | [GitHub Copilot](https://github.com/features/copilot) (Task Agent) | GPT-5 (via GitHub Copilot) | Used to implement data-pipeline improvements, update collector configuration, and revise project documentation during development. Not used at runtime. |
 | [Claude Code](https://claude.com/product/claude-code) | Claude (Anthropic) | Used to design and implement the company/team contribution attribution feature (collector, SQLite schema, metrics export, Companies/project-history dashboard UI), fix org-filtering and data-pipeline bugs, blend Ecosyste.ms dependent-repo data into the Impact Score, and update related documentation. Not used at runtime. |
-| DeepSeek Harness | deepseek-flash | Used to review the GraphQL repository-snapshot approach, add browser-side metrics caching and the incremental Ecosyste.ms refresh, and update the related tests and documentation. Not used at runtime. |
+| DeepSeek Harness | deepseek-flash | Used to review the GraphQL repository-snapshot approach, add browser-side metrics caching, the incremental Ecosyste.ms refresh, combined created/closed activity searches with request accounting, and the related tests and documentation. Not used at runtime. |
 
 ### AI used during CI/CD or data collection
 

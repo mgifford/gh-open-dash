@@ -15,6 +15,8 @@
  * consistent with the "no content leakage" rule in AGENTS.md.
  */
 
+import { trackedFetch } from './request_accounting.mjs';
+
 const PROFILE_REFRESH_DAYS = 90;
 const BATCH_SIZE = 40;
 const RATE_LIMIT_DELAY_MS = 500;
@@ -61,7 +63,7 @@ async function fetchProfileCompanies(usernames, token) {
   const query = `query { ${fields} }`;
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const res = await fetch('https://api.github.com/graphql', {
+    const res = await trackedFetch('https://api.github.com/graphql', {
       method: 'POST',
       headers: {
         authorization: `token ${token}`,

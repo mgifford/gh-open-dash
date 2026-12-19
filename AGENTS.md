@@ -90,6 +90,7 @@ Primary keys prevent duplicates:
    - `org:ORGNAME is:issue created:START..END`
    - Closed events can be collected by using `is:pr closed:START..END` and `is:issue closed:START..END` when you opt to include closed metrics.
 - Staff per-person mode: for each staff allowlist user, weekly queries limited to public data, e.g. `author:USERNAME is:pr created:START..END`, `author:USERNAME is:issue created:START..END`, and similar for merged PRs using `involves:` or other bounded qualifiers, while still filtering by OSS license.
+- The collector batches these metrics: one `created:` search and one `closed:` search per context (org or allowlisted staff user) and date range, without `is:pr`/`is:issue`, return both issues and pull requests. Results are bucketed by UTC Monday using `createdAt`/`closedAt`/`mergedAt`, and `pr_merged` is derived from closed pull requests. The same org-wide / staff-allowlist scope rules apply.
 - Fetch only:
    - `author.login`
    - `repository.nameWithOwner`

@@ -12,6 +12,8 @@
  * - Community engagement metrics
  */
 
+import { trackedFetch } from './request_accounting.mjs';
+
 const ECOSYSTEMS_BASE_URLS = {
   repos: 'https://repos.ecosyste.ms/api/v1',
   issues: 'https://issues.ecosyste.ms/api/v1',
@@ -78,7 +80,7 @@ export function selectEcosystemsRepos(
 async function fetchWithRetry(url, retries = MAX_RETRIES) {
   for (let i = 0; i < retries; i++) {
     try {
-      const res = await fetch(url, {
+      const res = await trackedFetch(url, {
         headers: {
           'Accept': 'application/json',
           'User-Agent': 'gh-open-dash/1.0'

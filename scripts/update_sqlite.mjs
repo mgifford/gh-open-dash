@@ -2,6 +2,7 @@ import 'dotenv/config';
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { 
   createEcosystemsTables, 
   collectEcosystemsData, 
@@ -18,6 +19,8 @@ import {
   createCompanyTable,
   collectCompanyData
 } from './company_collector.mjs';
+import { trackedFetch, requestSummary } from './request_accounting.mjs';
+import { deriveActivityEvents } from './activity_metrics.mjs';
 
 const DB_PATH = path.join('data', 'participation.sqlite');
 const ALLOWLIST_PATH = path.join('scripts', 'oss_spdx_allowlist.json');
@@ -459,7 +462,7 @@ function getGraphqlRateLimitWaitMs(err, attempt) {
 
 function createGraphqlClient(token) {
   return async (query, variables, contextLabel = 'graphql') => {
-    const res = await fetch('https://api.github.com/graphql', {
+    const res = await trackedFetch('https://api.github.com/graphql', {
       method: 'POST',
       headers: {
         authorization: `token ${token}`,
@@ -535,6 +538,20 @@ function getEcosystemsLastSynced() {
     ) GROUP BY repo
   `).all();
   return new Map(rows.map((row) => [row.repo, row.last_synced]));
+}
+
+/** Log the requests made this run, by host and method, and the lowest rate-limit headroom seen. */
+function logRequestSummary() {
+  const { requests, rateLimits } = requestSummary();
+  const entries = Object.entries(requests).sort(([a], [b]) => a.localeCompare(b));
+  const total = entries.reduce((sum, [, count]) => sum + count, 0);
+  console.log(`\n[requests] ${total} request${total === 1 ? '' : 's'} this run: ${
+    entries.map(([key, count]) => `${key} ${count}`).join(', ') || 'none'
+  }`);
+  for (const [key, reading] of Object.entries(rateLimits).sort(([a], [b]) => a.localeCompare(b))) {
+    const resets = reading.reset ? new Date(reading.reset * 1000).toISOString() : 'unknown';
+    console.log(`[requests] Rate limit ${key}: ${reading.remaining} of ${reading.limit} left, resets ${resets}`);
+  }
 }
 
 // Main logic
@@ -655,93 +672,102 @@ async function run() {
     console.log('All weeks in the history window are up to date. Nothing to do.');
   }
 
-  let weeksThisRun = 0;
   const weeksProcessedThisRun = [];
-  for (const weekStartStr of weeksPending) {
-    if (weeksThisRun >= MAX_WEEKS_PER_RUN) {
-      console.log(`Reached MAX_WEEKS_PER_RUN=${MAX_WEEKS_PER_RUN}; stop here and resume next run.`);
-      break;
-    }
 
-    const pointer = new Date(weekStartStr);
-    const weekEnd = addDays(pointer, 7); 
-    const rangeStart = pointer.toISOString();
-    const rangeEnd = new Date(weekEnd.getTime() - 1).toISOString(); 
+  if (weeksPending.length > 0 && MAX_WEEKS_PER_RUN > 0) {
+    // Process the weeks due in one date range per context: a single created:
+    // search and a single closed: search cover all five metrics. Results are
+    // bucketed into their UTC Monday week by processActivitySearch.
+    const weeksToProcess = weeksPending.slice(0, MAX_WEEKS_PER_RUN);
+    const chronological = [...weeksToProcess].sort();
+    const rangeStart = new Date(chronological[0]).toISOString();
+    const rangeEnd = new Date(addDays(new Date(chronological[chronological.length - 1]), 7).getTime() - 1).toISOString();
 
-    console.log(`Processing week: ${weekStartStr}`);
+    console.log(`Processing ${weeksToProcess.length} week(s): ${chronological[0]}..${chronological[chronological.length - 1]}`);
+    console.log(`Search range: ${rangeStart}..${rangeEnd}`);
+
+    // Each search answers several checkpointed metric keys. These helpers keep
+    // the old resume behaviour: skip a search when all of its keys are set.
+    const keysCollectedForAllWeeks = (keys) =>
+      weeksToProcess.every((week) => keys.every((key) => isWeekMetricCollected(week, key)));
+    const markKeys = (keys) => {
+      for (const week of weeksToProcess) {
+        for (const key of keys) markWeekMetricCollected(week, key);
+      }
+    };
 
     for (const org of ORG_ALLOWLIST) {
       const baseQualifier = `org:${org} is:public`;
-      await runCheckpointedMetric(weekStartStr, `pr_opened:org:${org}`, () =>
-        processMetric(graphqlClient, 'pr_opened', weekStartStr, `${baseQualifier} is:pr`, 'created', rangeStart, rangeEnd, org)
-      );
-      await runCheckpointedMetric(weekStartStr, `pr_merged:org:${org}`, () =>
-        processMetric(graphqlClient, 'pr_merged', weekStartStr, `${baseQualifier} is:pr`, 'merged', rangeStart, rangeEnd, org)
-      );
-      await runCheckpointedMetric(weekStartStr, `pr_closed:org:${org}`, () =>
-        processMetric(graphqlClient, 'pr_closed', weekStartStr, `${baseQualifier} is:pr`, 'closed', rangeStart, rangeEnd, org)
-      );
-      await runCheckpointedMetric(weekStartStr, `issue_opened:org:${org}`, () =>
-        processMetric(graphqlClient, 'issue_opened', weekStartStr, `${baseQualifier} is:issue`, 'created', rangeStart, rangeEnd, org)
-      );
-      await runCheckpointedMetric(weekStartStr, `issue_closed:org:${org}`, () =>
-        processMetric(graphqlClient, 'issue_closed', weekStartStr, `${baseQualifier} is:issue`, 'closed', rangeStart, rangeEnd, org)
-      );
+      const createdKeys = [`pr_opened:org:${org}`, `issue_opened:org:${org}`];
+      if (!keysCollectedForAllWeeks(createdKeys)) {
+        await processActivitySearch(graphqlClient, 'created', baseQualifier, rangeStart, rangeEnd, org);
+        markKeys(createdKeys);
+      }
+      const closedKeys = [`pr_merged:org:${org}`, `pr_closed:org:${org}`, `issue_closed:org:${org}`];
+      if (!keysCollectedForAllWeeks(closedKeys)) {
+        await processActivitySearch(graphqlClient, 'closed', baseQualifier, rangeStart, rangeEnd, org);
+        markKeys(closedKeys);
+      }
     }
 
-    for (const user of staffAllowList) {
-      const label = `staff:${user}`;
-
-      // Only run per-person global public search if collectAllPublic is true.
-      // If false, we rely on the org-based collection above.
-      if (fileConfig.collectAllPublic) {
+    if (fileConfig.collectAllPublic) {
+      for (const user of staffAllowList) {
         const baseQualifier = `author:${user} is:public`;
-        await runCheckpointedMetric(weekStartStr, `pr_opened:staff:${user}`, () =>
-          processMetric(graphqlClient, 'pr_opened', weekStartStr, `${baseQualifier} is:pr`, 'created', rangeStart, rangeEnd, label)
-        );
-        await runCheckpointedMetric(weekStartStr, `pr_merged:staff:${user}`, () =>
-          processMetric(graphqlClient, 'pr_merged', weekStartStr, `${baseQualifier} is:pr`, 'merged', rangeStart, rangeEnd, label)
-        );
-        await runCheckpointedMetric(weekStartStr, `pr_closed:staff:${user}`, () =>
-          processMetric(graphqlClient, 'pr_closed', weekStartStr, `${baseQualifier} is:pr`, 'closed', rangeStart, rangeEnd, label)
-        );
-        await runCheckpointedMetric(weekStartStr, `issue_opened:staff:${user}`, () =>
-          processMetric(graphqlClient, 'issue_opened', weekStartStr, `${baseQualifier} is:issue`, 'created', rangeStart, rangeEnd, label)
-        );
-        await runCheckpointedMetric(weekStartStr, `issue_closed:staff:${user}`, () =>
-          processMetric(graphqlClient, 'issue_closed', weekStartStr, `${baseQualifier} is:issue`, 'closed', rangeStart, rangeEnd, label)
-        );
-      }
-      
-      if (fileConfig.collectStaffCommits) {
-        await runCheckpointedMetric(weekStartStr, `commits:${user}`, () =>
-          processStaffCommits(weekStartStr, rangeStart, rangeEnd, user)
-        );
+        const label = `staff:${user}`;
+        const createdKeys = [`pr_opened:staff:${user}`, `issue_opened:staff:${user}`];
+        if (!keysCollectedForAllWeeks(createdKeys)) {
+          await processActivitySearch(graphqlClient, 'created', baseQualifier, rangeStart, rangeEnd, label);
+          markKeys(createdKeys);
+        }
+        const closedKeys = [`pr_merged:staff:${user}`, `pr_closed:staff:${user}`, `issue_closed:staff:${user}`];
+        if (!keysCollectedForAllWeeks(closedKeys)) {
+          await processActivitySearch(graphqlClient, 'closed', baseQualifier, rangeStart, rangeEnd, label);
+          markKeys(closedKeys);
+        }
       }
     }
 
-    if (fileConfig.collectWorkflowRuns) {
-      for (const org of ORG_ALLOWLIST) {
-        await runCheckpointedMetric(weekStartStr, `workflow_runs:org:${org}`, () =>
-          processWorkflowRuns(weekStartStr, rangeStart, rangeEnd, org)
-        );
+    for (const weekStartStr of weeksToProcess) {
+      const pointer = new Date(weekStartStr);
+      const weekEnd = addDays(pointer, 7);
+      const weekRangeStart = pointer.toISOString();
+      const weekRangeEnd = new Date(weekEnd.getTime() - 1).toISOString();
+
+      for (const user of staffAllowList) {
+        if (fileConfig.collectStaffCommits) {
+          await runCheckpointedMetric(weekStartStr, `commits:${user}`, () =>
+            processStaffCommits(weekStartStr, weekRangeStart, weekRangeEnd, user)
+          );
+        }
+      }
+
+      if (fileConfig.collectWorkflowRuns) {
+        for (const org of ORG_ALLOWLIST) {
+          await runCheckpointedMetric(weekStartStr, `workflow_runs:org:${org}`, () =>
+            processWorkflowRuns(weekStartStr, weekRangeStart, weekRangeEnd, org)
+          );
+        }
+      }
+
+      if (fileConfig.collectMeetingMentions) {
+        for (const org of ORG_ALLOWLIST) {
+          await runCheckpointedMetric(weekStartStr, `meeting_mentions:org:${org}`, () =>
+            processMeetingMentions(graphqlClient, weekStartStr, weekRangeStart, weekRangeEnd, org)
+          );
+        }
       }
     }
 
-    if (fileConfig.collectMeetingMentions) {
-      for (const org of ORG_ALLOWLIST) {
-        await runCheckpointedMetric(weekStartStr, `meeting_mentions:org:${org}`, () =>
-          processMeetingMentions(graphqlClient, weekStartStr, rangeStart, rangeEnd, org)
-        );
-      }
+    for (const weekStartStr of chronological) {
+      markWeekCollected(weekStartStr);
+      // Keep the legacy watermark updated to the most recently processed week
+      // for backward compatibility with any tooling that reads it.
+      setMeta('processed_through_week', weekStartStr);
+      weeksProcessedThisRun.push(weekStartStr);
     }
-
-    markWeekCollected(weekStartStr);
-    // Keep the legacy watermark updated to the most recently processed week for
-    // backward compatibility with any tooling that reads it.
-    setMeta('processed_through_week', weekStartStr);
-    weeksThisRun++;
-    weeksProcessedThisRun.push(weekStartStr);
+    if (weeksPending.length > weeksToProcess.length) {
+      console.log(`Reached MAX_WEEKS_PER_RUN=${MAX_WEEKS_PER_RUN}; ${weeksPending.length - weeksToProcess.length} week(s) remain for the next run.`);
+    }
   }
 
   // Collect Ecosyste.ms data if enabled (once per run, not per week)
@@ -846,26 +872,33 @@ async function run() {
       // Don't fail the entire update if this optional step fails
     }
   }
+
+  logRequestSummary();
 }
 
 // MIN_SPLIT_RANGE_MS: never split a time window smaller than 1 hour to avoid infinite recursion
 const MIN_SPLIT_RANGE_MS = 60 * 60 * 1000;
 
-// processMetric collects one metric type for a given query base and date range.
-// If the API reports more than 1000 matching results (the GitHub search pagination ceiling),
-// the range is automatically split in half and each half is processed recursively, ensuring
-// no data is silently truncated for large active organisations.
+// processActivitySearch collects one activity search (mode "created" or
+// "closed") for a query base and date range. Without is:pr / is:issue the
+// search returns both issues and pull requests, so one query feeds several
+// metric tables via deriveActivityEvents(). Results are bucketed into their
+// UTC Monday week locally, which lets one range cover several weeks.
 //
-// queryBase  – query string WITHOUT the date qualifier (e.g. "org:civicactions is:public is:pr")
-// dateQualifier – 'created' | 'merged' | 'closed'
-// rangeStart / rangeEnd – ISO datetime strings for the search window
-async function processMetric(client, table, weekStart, queryBase, dateQualifier, rangeStart, rangeEnd, contextLabel) {
-  const query = `${queryBase} ${dateQualifier}:${rangeStart}..${rangeEnd}`;
+// If the API reports more than 1000 matching results (the GitHub search
+// pagination ceiling) the range is split in half recursively so no data is
+// silently truncated.
+//
+// queryBase      – without the date qualifier, e.g. "org:civicactions is:public"
+// mode           – 'created' | 'closed' (the date qualifier)
+// rangeStart/End – ISO datetime strings for the search window
+export async function processActivitySearch(client, mode, queryBase, rangeStart, rangeEnd, contextLabel) {
+  const query = `${queryBase} ${mode}:${rangeStart}..${rangeEnd}`;
   let hasNextPage = true;
   let cursor = null;
-  const items = [];
-  const prDetails = [];
-  const issueLabels = [];
+  const itemRows = [];
+  const prDetailRows = new Map();
+  const issueLabelRows = new Map();
   const repoStars = new Map();
   let skippedMissingRepo = 0;
   let skippedMissingLicense = 0;
@@ -875,7 +908,7 @@ async function processMetric(client, table, weekStart, queryBase, dateQualifier,
   let firstPage = true;
 
   while (hasNextPage) {
-    const data = await fetchSearchPage(client, query, cursor, `${table}:${contextLabel}`);
+    const data = await fetchSearchPage(client, query, cursor, `${mode}:${contextLabel}`);
 
     const search = data.search;
 
@@ -889,7 +922,7 @@ async function processMetric(client, table, weekStart, queryBase, dateQualifier,
         const startMs = new Date(rangeStart).getTime();
         const endMs = new Date(rangeEnd).getTime();
         if ((endMs - startMs) > MIN_SPLIT_RANGE_MS) {
-          console.warn(`  [${contextLabel}] ${table}: ${issueCount} results exceed 1000-item API limit for ${rangeStart}..${rangeEnd}. Splitting range.`);
+          console.warn(`  [${contextLabel}] ${mode}: ${issueCount} results exceed 1000-item API limit for ${rangeStart}..${rangeEnd}. Splitting range.`);
           const midMs = Math.floor((startMs + endMs) / 2);
           const midISO = new Date(midMs).toISOString();
           // Start the second half 1 ms after the midpoint so the two ranges
@@ -898,11 +931,11 @@ async function processMetric(client, table, weekStart, queryBase, dateQualifier,
           // Note: one API call is "spent" here to discover the count before
           // splitting; this is an acceptable trade-off to avoid silent data loss.
           const mid1ISO = new Date(midMs + 1).toISOString();
-          await processMetric(client, table, weekStart, queryBase, dateQualifier, rangeStart, midISO, contextLabel);
-          await processMetric(client, table, weekStart, queryBase, dateQualifier, mid1ISO, rangeEnd, contextLabel);
+          await processActivitySearch(client, mode, queryBase, rangeStart, midISO, contextLabel);
+          await processActivitySearch(client, mode, queryBase, mid1ISO, rangeEnd, contextLabel);
           return; // sub-ranges handle all insertions; discard partial first-page results
         } else {
-          console.warn(`  [${contextLabel}] ${table}: ${issueCount} results exceed API limit but range too small to split further (${rangeStart}..${rangeEnd}); collecting first 1000.`);
+          console.warn(`  [${contextLabel}] ${mode}: ${issueCount} results exceed API limit but range too small to split further (${rangeStart}..${rangeEnd}); collecting first 1000.`);
         }
       }
     }
@@ -927,89 +960,107 @@ async function processMetric(client, table, weekStart, queryBase, dateQualifier,
         continue;
       }
 
-      items.push({
-        author: node.author.login,
-        repo: node.repository.nameWithOwner,
-        spdx: spdx
-      });
+      const events = deriveActivityEvents(node, mode);
+      if (events.length === 0) continue;
 
-      // Collect PR details if this is a PR
-      if (node.number && (table === 'pr_opened' || table === 'pr_merged' || table === 'pr_closed')) {
-        prDetails.push({
-          author: node.author.login,
-          repo: node.repository.nameWithOwner,
-          pr_number: node.number,
-          created_at: node.createdAt || null,
-          merged_at: node.mergedAt || null,
-          closed_at: node.closedAt || null,
-          additions: node.additions || 0,
-          deletions: node.deletions || 0
+      const author = node.author.login;
+      const eventWeeks = [...new Set(events.map((event) => event.week))];
+
+      for (const event of events) {
+        itemRows.push({
+          table: event.table,
+          weekStart: event.week,
+          author,
+          repo: repoFull,
+          spdx
         });
       }
 
-      // Collect issue labels if this is an issue
-      if (node.number && node.labels && (table === 'issue_opened' || table === 'issue_closed')) {
-        const labelNames = node.labels.nodes ? node.labels.nodes.map(l => l.name).filter(Boolean) : [];
-        if (labelNames.length > 0) {
-          issueLabels.push({
-            author: node.author.login,
-            repo: node.repository.nameWithOwner,
-            issue_number: node.number,
-            labels: JSON.stringify(labelNames)
+      // Collect PR details once per week the PR contributes to.
+      if (node.number && node.__typename === 'PullRequest') {
+        for (const week of eventWeeks) {
+          prDetailRows.set(`${week}|${repoFull}|${node.number}`, {
+            weekStart: week,
+            author,
+            repo: repoFull,
+            pr_number: node.number,
+            created_at: node.createdAt || null,
+            merged_at: node.mergedAt || null,
+            closed_at: node.closedAt || null,
+            additions: node.additions || 0,
+            deletions: node.deletions || 0
           });
         }
       }
 
-      // Collect repo stars (deduplicate by repo)
-      if (node.repository.stargazerCount !== undefined && !repoStars.has(repoFull)) {
-        repoStars.set(repoFull, node.repository.stargazerCount);
+      // Collect issue labels once per week the issue contributes to.
+      if (node.number && node.labels && node.__typename === 'Issue') {
+        const labelNames = node.labels.nodes ? node.labels.nodes.map(l => l.name).filter(Boolean) : [];
+        if (labelNames.length > 0) {
+          const labels = JSON.stringify(labelNames);
+          for (const week of eventWeeks) {
+            issueLabelRows.set(`${week}|${repoFull}|${node.number}`, {
+              weekStart: week,
+              author,
+              repo: repoFull,
+              issue_number: node.number,
+              labels
+            });
+          }
+        }
+      }
+
+      // Collect repo stars (deduplicate by week and repo)
+      if (node.repository.stargazerCount !== undefined) {
+        for (const week of eventWeeks) {
+          repoStars.set(`${week}|${repoFull}`, { weekStart: week, repo: repoFull, stars: node.repository.stargazerCount });
+        }
       }
     }
   }
-  
-  // Batch insert main items
-  const stmt = db.prepare(`INSERT OR IGNORE INTO ${table} (week_start, author, repo, spdx) VALUES (?, ?, ?, ?)`);
-  const insertMany = db.transaction((rows) => {
-    for (const row of rows) {
-      stmt.run(weekStart, row.author, row.repo, row.spdx);
-    }
-  });
 
-  if (items.length > 0) {
-    insertMany(items);
-    console.log(`  Inserted ${items.length} records for ${table} (${contextLabel})`);
+  // Batch insert main items, grouped by their metric table.
+  const rowsByTable = new Map();
+  for (const row of itemRows) {
+    if (!rowsByTable.has(row.table)) rowsByTable.set(row.table, []);
+    rowsByTable.get(row.table).push(row);
+  }
+  for (const [table, rows] of rowsByTable) {
+    const stmt = db.prepare(`INSERT OR IGNORE INTO ${table} (week_start, author, repo, spdx) VALUES (?, ?, ?, ?)`);
+    db.transaction((batch) => {
+      for (const row of batch) stmt.run(row.weekStart, row.author, row.repo, row.spdx);
+    })(rows);
+    console.log(`  Inserted ${rows.length} records for ${table} (${contextLabel})`);
   }
 
   // Insert PR details
-  if (prDetails.length > 0) {
+  if (prDetailRows.size > 0) {
     const stmtPR = db.prepare(`
       INSERT OR REPLACE INTO pr_details 
       (week_start, author, repo, pr_number, created_at, merged_at, closed_at, additions, deletions) 
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    const insertPRs = db.transaction((rows) => {
-      for (const row of rows) {
-        stmtPR.run(weekStart, row.author, row.repo, row.pr_number, row.created_at, row.merged_at, row.closed_at, row.additions, row.deletions);
+    db.transaction(() => {
+      for (const row of prDetailRows.values()) {
+        stmtPR.run(row.weekStart, row.author, row.repo, row.pr_number, row.created_at, row.merged_at, row.closed_at, row.additions, row.deletions);
       }
-    });
-    insertPRs(prDetails);
-    console.log(`  Inserted ${prDetails.length} PR detail records (${contextLabel})`);
+    })();
+    console.log(`  Inserted ${prDetailRows.size} PR detail records (${contextLabel})`);
   }
 
   // Insert issue labels
-  if (issueLabels.length > 0) {
+  if (issueLabelRows.size > 0) {
     const stmtLabels = db.prepare(`
       INSERT OR REPLACE INTO issue_labels 
       (week_start, author, repo, issue_number, labels) 
       VALUES (?, ?, ?, ?, ?)
     `);
-    const insertLabels = db.transaction((rows) => {
-      for (const row of rows) {
-        stmtLabels.run(weekStart, row.author, row.repo, row.issue_number, row.labels);
+    db.transaction(() => {
+      for (const row of issueLabelRows.values()) {
+        stmtLabels.run(row.weekStart, row.author, row.repo, row.issue_number, row.labels);
       }
-    });
-    insertLabels(issueLabels);
-    console.log(`  Inserted ${issueLabels.length} issue label records (${contextLabel})`);
+    })();
+    console.log(`  Inserted ${issueLabelRows.size} issue label records (${contextLabel})`);
   }
 
   // Insert repo stars
@@ -1019,18 +1070,17 @@ async function processMetric(client, table, weekStart, queryBase, dateQualifier,
       (week_start, repo, stars) 
       VALUES (?, ?, ?)
     `);
-    const insertStars = db.transaction(() => {
-      for (const [repo, stars] of repoStars.entries()) {
-        stmtStars.run(weekStart, repo, stars);
+    db.transaction(() => {
+      for (const row of repoStars.values()) {
+        stmtStars.run(row.weekStart, row.repo, row.stars);
       }
-    });
-    insertStars();
+    })();
     console.log(`  Inserted ${repoStars.size} repo star records (${contextLabel})`);
   }
 
   const skippedTotal = skippedMissingRepo + skippedMissingLicense + skippedDisallowedLicense + skippedMissingAuthor + skippedPrivateRepo;
   if (skippedTotal > 0) {
-    console.log(`  Skipped ${skippedTotal} records for ${table} (${contextLabel}) (missing repo: ${skippedMissingRepo}, private repo: ${skippedPrivateRepo}, missing license: ${skippedMissingLicense}, disallowed license: ${skippedDisallowedLicense}, missing author: ${skippedMissingAuthor})`);
+    console.log(`  Skipped ${skippedTotal} records (${mode}:${contextLabel}) (missing repo: ${skippedMissingRepo}, private repo: ${skippedPrivateRepo}, missing license: ${skippedMissingLicense}, disallowed license: ${skippedDisallowedLicense}, missing author: ${skippedMissingAuthor})`);
   }
 }
 
@@ -1056,7 +1106,7 @@ async function processStaffCommits(weekStart, rangeStartISO, rangeEndISO, user) 
     let attempt = 0;
     while (attempt < MAX_RETRIES) {
       attempt++;
-      res = await fetch(url, {
+      res = await trackedFetch(url, {
         headers: {
           authorization: `token ${token}`,
           accept: 'application/vnd.github.cloak-preview'
@@ -1103,7 +1153,7 @@ async function processStaffCommits(weekStart, rangeStartISO, rangeEndISO, user) 
         // fetch repo metadata
         const repoUrl = `https://api.github.com/repos/${repoFull}`;
         try {
-          const r2 = await fetch(repoUrl, { headers: { authorization: `token ${token}` } });
+          const r2 = await trackedFetch(repoUrl, { headers: { authorization: `token ${token}` } });
           if (r2.ok) {
             const meta = await r2.json();
             spdx = meta.license && meta.license.spdx_id ? meta.license.spdx_id : null;
@@ -1157,7 +1207,7 @@ async function processWorkflowRuns(weekStart, rangeStartISO, rangeEndISO, org) {
   let page = 1;
   while (true) {
     const url = `https://api.github.com/orgs/${org}/repos?type=public&per_page=100&page=${page}`;
-    const res = await fetch(url, {
+    const res = await trackedFetch(url, {
       headers: { authorization: `token ${token}` }
     });
     if (!res.ok) {
@@ -1190,7 +1240,7 @@ async function processWorkflowRuns(weekStart, rangeStartISO, rangeEndISO, org) {
     let runsPage = 1;
     while (true) {
       const url = `https://api.github.com/repos/${repoFull}/actions/runs?created=${encodeURIComponent(dateRange)}&per_page=100&page=${runsPage}`;
-      const res = await fetch(url, {
+      const res = await trackedFetch(url, {
         headers: { authorization: `token ${token}` }
       });
       if (!res.ok) {
@@ -1338,6 +1388,7 @@ async function fetchSearchPage(client, query, cursor, contextLabel) {
               endCursor
             }
             nodes {
+              __typename
               ... on PullRequest {
                 number
                 author { login }
@@ -1405,7 +1456,11 @@ async function fetchSearchPage(client, query, cursor, contextLabel) {
   }
 }
 
-run().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectRun = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+if (isDirectRun) {
+  run().catch(err => {
+    logRequestSummary();
+    console.error(err);
+    process.exit(1);
+  });
+}
