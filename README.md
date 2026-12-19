@@ -409,6 +409,9 @@ None. The dashboard is a fully static site. No browser-based AI features are ena
 
 > **Note for contributors and AI agents:** If you use an AI tool to contribute to this project, please add or update your tool's entry in the table above. See `AGENTS.md` for the full disclosure policy.
 
+## Related Links
+- See [GH Summary](https://github.com/mgifford/gh-summary) a way to see user-level contributions
+
 ## Contributing
 
 Contributions are welcome! This project is designed to be:
