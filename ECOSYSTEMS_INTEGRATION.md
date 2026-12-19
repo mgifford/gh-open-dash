@@ -79,11 +79,29 @@ Set `collectEcosystemsData` to `true` to enable data collection from Ecosyste.ms
 
 When enabled, the collector will:
 1. Run after the main GitHub data collection completes
-2. Fetch data for all repositories that had activity in the tracked period
+2. Refresh repositories that had activity in the weeks collected this run, plus
+   a rotating batch of repositories whose stored data is stale
 3. Collect from three Ecosyste.ms APIs:
    - **Repos API**: Health scores, dependencies, language, license
    - **Issues API**: Issue statistics and response times
    - **Commits API**: Commit activity and contributor counts
+
+### Incremental refresh
+
+Ecosyste.ms data does not change for every repository every week, so a run does
+not refetch all of them:
+
+- Repositories with new activity in the weeks processed during the run are
+  always refreshed.
+- The rest of the run's budget (`ecosystemsRefreshPerRun`, default 25) goes to
+  the least-recently synced repositories whose data is older than
+  `ecosystemsStaleDays` (default 30). Repositories that were never synced are
+  picked first.
+- If there is no new activity and nothing is stale, no Ecosyste.ms requests are
+  made.
+
+The stored rows keep their original timestamp, so the exporter still reads the
+latest per-repository snapshot.
 
 ### Rate Limiting
 

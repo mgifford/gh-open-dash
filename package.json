@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "update": "node scripts/update_sqlite.mjs",
-    "export": "node scripts/export_metrics.mjs"
+    "export": "node scripts/export_metrics.mjs",
+    "test:scripts": "node --test scripts/__tests__/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

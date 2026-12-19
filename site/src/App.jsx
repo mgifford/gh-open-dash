@@ -18,10 +18,13 @@ import WhyOpen from "./WhyOpen.jsx";
 import OrgSelector from "./OrgSelector.jsx";
 import WorkflowRunsChart from "./WorkflowRunsChart.jsx";
 import { getCurrentOrg, filterReposByOrg, buildSeriesFromRepos, filterRowsByRepoSet } from "./orgUtils.js";
+import { readCachedMetrics, writeCachedMetrics } from "./metricsCache.js";
 import "./styles.css";
 
 async function loadMetrics() {
-  const res = await fetch("./data/metrics.json", { cache: "no-store" });
+  // Let the browser's HTTP cache work (GitHub Pages sends ETag and
+  // Cache-Control: the previous "no-store" option disabled both).
+  const res = await fetch("./data/metrics.json");
   if (!res.ok) throw new Error(`Failed to load metrics.json (${res.status})`);
   const text = await res.text();
   try {
@@ -33,7 +36,7 @@ async function loadMetrics() {
 
 async function loadConfig() {
   try {
-    const res = await fetch("./config.json", { cache: "no-store" });
+    const res = await fetch("./config.json");
     if (!res.ok) return null; // Config is optional
     return await res.json();
   } catch (err) {
@@ -139,12 +142,32 @@ function App() {
   };
 
   useEffect(() => {
-    loadMetrics()
-      .then(setData)
-      .catch((err) => console.error(err));
+    let cancelled = false;
+
+    (async () => {
+      // Show the last snapshot from this browser immediately, then replace it
+      // with the current file. If the fetch fails, the cached snapshot stays.
+      const cached = await readCachedMetrics();
+      if (!cancelled && cached) setData(cached);
+
+      try {
+        const fresh = await loadMetrics();
+        if (!cancelled) setData(fresh);
+        await writeCachedMetrics(fresh);
+      } catch (err) {
+        console.error(err);
+      }
+    })();
+
     loadConfig()
-      .then(setConfig)
+      .then((config) => {
+        if (!cancelled) setConfig(config);
+      })
       .catch((err) => console.error('Config load error:', err));
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

@@ -78,7 +78,9 @@ This system allows you to publish metrics without exposing private data or hitti
 2.  **Frontend (`site/`)**:
     *   A Vite + React static site with modern transparency design.
     *   Deployed to GitHub Pages.
-    *   Consumes `data/metrics.json` at runtime.
+    *   Consumes `data/metrics.json` at runtime. Repeat visits reuse the file from
+        the browser HTTP cache and an IndexedDB snapshot
+        (`site/src/metricsCache.js`), refreshed in the background.
     *   Displays hero section, metric cards, charts, and leaderboards.
 
 ## Customization Guide
@@ -134,6 +136,8 @@ This system allows you to publish metrics without exposing private data or hitti
   "collectAllPublic": false,
   "licenseFilter": "oss",
   "collectEcosystemsData": false,
+  "ecosystemsStaleDays": 30,
+  "ecosystemsRefreshPerRun": 25,
   "collectOpenContributions": false
 }
 ```
@@ -145,6 +149,8 @@ Options:
 - `collectAllPublic`: Track all public repos (not just org repos) for staff members
 - `licenseFilter`: "oss" (only open source) or "all"
 - `collectEcosystemsData`: Enable Ecosyste.ms integration for repository health and community metrics (default: false)
+- `ecosystemsStaleDays`: Repositories whose Ecosyste.ms data is older than this many days become candidates for the refresh rotation (default: 30; env: `ECOSYSTEMS_STALE_DAYS`)
+- `ecosystemsRefreshPerRun`: Maximum repositories refreshed in one run (default: 25; env: `ECOSYSTEMS_REFRESH_PER_RUN`). Repositories with new activity in the weeks processed that run are always refreshed; remaining slots go to the least-recently synced stale repositories.
 - `collectOpenContributions`: Check tracked repos for `.well-known/open-contributions.json` descriptors and surface them in the dashboard (default: false)
 - `collectCompanyData`: Attribute each contributor to a company/team and expose company-level aggregates in the dashboard (default: false). See [Company & Team Attribution](#company--team-attribution) below.
 
@@ -396,6 +402,7 @@ This project is committed to transparency about AI usage. Below is a record of A
 | [GitHub Copilot](https://github.com/features/copilot) (Coding Agent) | Claude Sonnet (via GitHub Copilot) | Used to write and refactor code, generate documentation, implement new features, and review pull requests throughout the development of this project. |
 | [GitHub Copilot](https://github.com/features/copilot) (Task Agent) | GPT-5 (via GitHub Copilot) | Used to implement data-pipeline improvements, update collector configuration, and revise project documentation during development. Not used at runtime. |
 | [Claude Code](https://claude.com/product/claude-code) | Claude (Anthropic) | Used to design and implement the company/team contribution attribution feature (collector, SQLite schema, metrics export, Companies/project-history dashboard UI), fix org-filtering and data-pipeline bugs, blend Ecosyste.ms dependent-repo data into the Impact Score, and update related documentation. Not used at runtime. |
+| DeepSeek Harness | deepseek-flash | Used to review the GraphQL repository-snapshot approach, add browser-side metrics caching and the incremental Ecosyste.ms refresh, and update the related tests and documentation. Not used at runtime. |
 
 ### AI used during CI/CD or data collection
 

@@ -23,6 +23,55 @@ const RATE_LIMIT_DELAY = 1000; // 1 second between requests
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 2000;
 
+/** Repositories not synced for longer than this are eligible for the background rotation. */
+export const DEFAULT_ECOSYSTEMS_STALE_DAYS = 30;
+/** Most repositories one run will refresh by default (active repositories are always included). */
+export const DEFAULT_ECOSYSTEMS_REFRESH_PER_RUN = 25;
+
+/**
+ * Choose which repositories to enrich with Ecosyste.ms data this run.
+ *
+ * Repositories that had new activity (`touched`) are always refreshed. The
+ * remaining slots go to the least-recently synced repositories whose last sync
+ * is older than `staleAfterDays`; repositories that have never been synced
+ * come first. This keeps a run bounded without abandoning older repos.
+ *
+ * @param {string[]} repositories all repositories tracked in the dataset
+ * @param {object} [options]
+ * @param {Iterable<string>} [options.touched] repos with activity in weeks processed this run
+ * @param {Map<string, string>} [options.lastSyncedAt] repo -> ISO timestamp of last enrichment
+ * @returns {string[]}
+ */
+export function selectEcosystemsRepos(
+  repositories,
+  {
+    touched = [],
+    lastSyncedAt = new Map(),
+    now = new Date(),
+    staleAfterDays = DEFAULT_ECOSYSTEMS_STALE_DAYS,
+    perRun = DEFAULT_ECOSYSTEMS_REFRESH_PER_RUN
+  } = {}
+) {
+  const unique = [...new Set(repositories)];
+  const touchedSet = new Set(touched);
+  const active = unique.filter((repo) => touchedSet.has(repo));
+  if (active.length >= perRun) return active;
+
+  const staleBefore = now.getTime() - staleAfterDays * 24 * 60 * 60 * 1000;
+  const syncTime = (repo) => {
+    const value = lastSyncedAt.get(repo);
+    const time = value ? Date.parse(value) : NaN;
+    return Number.isFinite(time) ? time : 0;
+  };
+
+  const stale = unique
+    .filter((repo) => !touchedSet.has(repo))
+    .filter((repo) => syncTime(repo) <= staleBefore)
+    .sort((a, b) => syncTime(a) - syncTime(b) || a.localeCompare(b));
+
+  return [...active, ...stale.slice(0, perRun - active.length)];
+}
+
 /**
  * Fetch with retry logic
  */

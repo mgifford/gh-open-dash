@@ -4,9 +4,11 @@ on:
   push:
     paths:
       - 'site/**'
+      - 'scripts/**'
   pull_request:
     paths:
       - 'site/**'
+      - 'scripts/**'
 
 jobs:
   test:
@@ -17,6 +19,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Run collector unit tests
+        run: node --test scripts/__tests__/*.test.mjs
       - name: Install dependencies
         run: |
           cd site

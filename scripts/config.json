@@ -10,6 +10,8 @@
   "licenseFilter": "all",
   "collectStaffCommits": true,
   "collectEcosystemsData": true,
+  "ecosystemsStaleDays": 30,
+  "ecosystemsRefreshPerRun": 25,
   "collectOpenContributions": false,
   "collectWorkflowRuns": false,
   "collectMeetingMentions": false,

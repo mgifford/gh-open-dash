@@ -5,7 +5,10 @@ import path from 'path';
 import { 
   createEcosystemsTables, 
   collectEcosystemsData, 
-  storeEcosystemsData 
+  storeEcosystemsData,
+  selectEcosystemsRepos,
+  DEFAULT_ECOSYSTEMS_STALE_DAYS,
+  DEFAULT_ECOSYSTEMS_REFRESH_PER_RUN
 } from './ecosystems_collector.mjs';
 import {
   createOpenContributionsTable,
@@ -62,6 +65,11 @@ const HISTORY_WEEKS = Number.isFinite(parsedHistoryWeeks) ? parsedHistoryWeeks :
 
 const parsedMaxWeeksPerRun = Number.parseInt(process.env.MAX_WEEKS_PER_RUN || fileConfig.maxWeeksPerRun || defaultConfig.maxWeeksPerRun, 10);
 const MAX_WEEKS_PER_RUN = Number.isFinite(parsedMaxWeeksPerRun) ? parsedMaxWeeksPerRun : defaultConfig.maxWeeksPerRun;
+
+const parsedEcosystemsStaleDays = Number.parseInt(process.env.ECOSYSTEMS_STALE_DAYS || fileConfig.ecosystemsStaleDays || String(DEFAULT_ECOSYSTEMS_STALE_DAYS), 10);
+const ECOSYSTEMS_STALE_DAYS = Number.isFinite(parsedEcosystemsStaleDays) && parsedEcosystemsStaleDays >= 0 ? parsedEcosystemsStaleDays : DEFAULT_ECOSYSTEMS_STALE_DAYS;
+const parsedEcosystemsRefreshPerRun = Number.parseInt(process.env.ECOSYSTEMS_REFRESH_PER_RUN || fileConfig.ecosystemsRefreshPerRun || String(DEFAULT_ECOSYSTEMS_REFRESH_PER_RUN), 10);
+const ECOSYSTEMS_REFRESH_PER_RUN = Number.isFinite(parsedEcosystemsRefreshPerRun) && parsedEcosystemsRefreshPerRun > 0 ? parsedEcosystemsRefreshPerRun : DEFAULT_ECOSYSTEMS_REFRESH_PER_RUN;
 
 const reprocessFromWeekEnv = process.env.REPROCESS_FROM_WEEK;
 const parsedReprocessWeeks = Number.parseInt(process.env.REPROCESS_WEEKS || '0', 10);
@@ -502,6 +510,33 @@ async function runCheckpointedMetric(weekStart, metricKey, action) {
   return true;
 }
 
+/** Repositories with a contribution row in the weeks processed during this run. */
+function getTouchedRepos(weekStarts) {
+  if (weekStarts.length === 0) return new Set();
+  const placeholders = weekStarts.map(() => '?').join(', ');
+  const tables = ['pr_opened', 'pr_merged', 'pr_closed', 'issue_opened', 'issue_closed', 'commits'];
+  const touched = new Set();
+  for (const table of tables) {
+    const rows = db.prepare(`SELECT DISTINCT repo FROM ${table} WHERE week_start IN (${placeholders})`).all(...weekStarts);
+    for (const row of rows) if (row.repo) touched.add(row.repo);
+  }
+  return touched;
+}
+
+/** Latest stored Ecosyste.ms timestamp for each repository. */
+function getEcosystemsLastSynced() {
+  const rows = db.prepare(`
+    SELECT repo, MAX(timestamp) AS last_synced FROM (
+      SELECT repo, timestamp FROM ecosystems_repos
+      UNION ALL
+      SELECT repo, timestamp FROM ecosystems_issue_stats
+      UNION ALL
+      SELECT repo, timestamp FROM ecosystems_commit_stats
+    ) GROUP BY repo
+  `).all();
+  return new Map(rows.map((row) => [row.repo, row.last_synced]));
+}
+
 // Main logic
 async function run() {
   const now = new Date();
@@ -621,6 +656,7 @@ async function run() {
   }
 
   let weeksThisRun = 0;
+  const weeksProcessedThisRun = [];
   for (const weekStartStr of weeksPending) {
     if (weeksThisRun >= MAX_WEEKS_PER_RUN) {
       console.log(`Reached MAX_WEEKS_PER_RUN=${MAX_WEEKS_PER_RUN}; stop here and resume next run.`);
@@ -705,6 +741,7 @@ async function run() {
     // backward compatibility with any tooling that reads it.
     setMeta('processed_through_week', weekStartStr);
     weeksThisRun++;
+    weeksProcessedThisRun.push(weekStartStr);
   }
 
   // Collect Ecosyste.ms data if enabled (once per run, not per week)
@@ -726,13 +763,31 @@ async function run() {
       const repositories = repoRows.map(r => r.repo).filter(Boolean);
       
       if (repositories.length > 0) {
-        console.log(`Found ${repositories.length} unique repositories to enrich with Ecosyste.ms data`);
-        
-        const ecosystemsData = await collectEcosystemsData(repositories, false);
-        const timestamp = new Date().toISOString();
-        storeEcosystemsData(db, ecosystemsData, timestamp);
-        
-        console.log('Ecosyste.ms data collection complete');
+        // Enrich only what changed, then rotate through older repos so the
+        // cache stays reasonably fresh without refetching everything each run.
+        const touched = getTouchedRepos(weeksProcessedThisRun);
+        const toRefresh = selectEcosystemsRepos(repositories, {
+          touched,
+          lastSyncedAt: getEcosystemsLastSynced(),
+          now: new Date(),
+          staleAfterDays: ECOSYSTEMS_STALE_DAYS,
+          perRun: ECOSYSTEMS_REFRESH_PER_RUN
+        });
+        const touchedInList = repositories.filter((repo) => touched.has(repo)).length;
+        console.log(
+          `Found ${repositories.length} unique repositories; refreshing ${toRefresh.length} ` +
+          `(${touchedInList} touched this run, ${toRefresh.length - touchedInList} from the stale-repo rotation)`
+        );
+
+        if (toRefresh.length > 0) {
+          const ecosystemsData = await collectEcosystemsData(toRefresh, false);
+          const timestamp = new Date().toISOString();
+          storeEcosystemsData(db, ecosystemsData, timestamp);
+
+          console.log('Ecosyste.ms data collection complete');
+        } else {
+          console.log('No repositories need an Ecosyste.ms refresh this run');
+        }
       } else {
         console.log('No repositories found to collect Ecosyste.ms data for');
       }
