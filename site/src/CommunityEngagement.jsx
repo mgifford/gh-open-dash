@@ -7,14 +7,7 @@ import React from 'react';
  */
 function CommunityEngagement({ data }) {
   if (!data || !data.ecosystems || !data.ecosystems.issue_stats || data.ecosystems.issue_stats.length === 0) {
-    return (
-      <div className="chart-container">
-        <h3>👥 Community Engagement Metrics</h3>
-        <p className="no-data">
-          No Ecosyste.ms community data available yet.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   const issueStats = data.ecosystems.issue_stats;

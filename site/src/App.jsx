@@ -17,7 +17,18 @@ import MetricCard from "./MetricCard.jsx";
 import WhyOpen from "./WhyOpen.jsx";
 import OrgSelector from "./OrgSelector.jsx";
 import WorkflowRunsChart from "./WorkflowRunsChart.jsx";
+import AboutMeasures from "./AboutMeasures.jsx";
 import { getCurrentOrg, filterReposByOrg, buildSeriesFromRepos, filterRowsByRepoSet } from "./orgUtils.js";
+import { getMetricCardInfo } from "./metricInfo.js";
+import {
+  hasWorkflowRunData,
+  hasRepositoryHealthData,
+  hasDependencyHealthData,
+  hasCommunityEngagementData,
+  hasRepoStarData,
+  hasPRDetailData,
+  hasOpenContributionData,
+} from "./dataAvailability.js";
 import { readCachedMetrics, writeCachedMetrics } from "./metricsCache.js";
 import "./styles.css";
 
@@ -430,6 +441,26 @@ function App() {
 
   const prSuccessRate = calculatePRSuccessRate();
   const avgMergeTime = calculateAvgMergeTime();
+  const latestWeek = orgSeries.length > 0 ? orgSeries[orgSeries.length - 1].week_start : null;
+  const metricInfo = getMetricCardInfo({ weekStart: latestWeek });
+
+  // A section is rendered only when its chart has something to show. These
+  // checks mirror the filters inside each chart component.
+  const hasWorkflowRuns = hasWorkflowRunData(
+    processedData.filteredData.workflow_runs,
+    processedData.chartData.labels
+  );
+  const hasCommunityEngagement = hasCommunityEngagementData(processedData.filteredData.ecosystems);
+  const hasRepositoryHealth = hasRepositoryHealthData(processedData.filteredData.ecosystems?.repositories);
+  const hasDependencyHealth = hasDependencyHealthData(processedData.filteredData.ecosystems?.repositories);
+  const hasRepoStars = hasRepoStarData(processedData.filteredData);
+  const hasPRDetails = hasPRDetailData(
+    processedData.filteredData,
+    processedData.chartData.labels,
+    selectedAuthor
+  );
+  const hasOpenContributions = hasOpenContributionData(processedData.filteredData);
+  const hasVisibleWeeks = processedData.chartData.labels.length > 0;
 
   return (
     <div className="container">
@@ -520,54 +551,73 @@ function App() {
 
       {view === 'dashboard' && (
         <>
-          <div className="metrics-overview">
-            <MetricCard
-              title="Total Contributions"
-              value={totalContributions.toLocaleString()}
-              subtitle={`In the last ${range === 'all' ? 'all time' : range + ' weeks'}`}
-              icon="🚀"
-            />
-            <MetricCard
-              title="Active Contributors"
-              value={activeContributors}
-              subtitle={`Out of ${totalContributors} total contributors`}
-              icon="👥"
-            />
-            <MetricCard
-              title="Repositories"
-              value={totalRepos}
-              subtitle="Open source projects"
-              icon="📦"
-            />
-            <MetricCard
-              title="This Week"
-              value={thisWeekActivity}
-              subtitle="Recent activity"
-              icon="⚡"
-            />
-            <MetricCard
-              title="PR Success Rate"
-              value={`${prSuccessRate}%`}
-              subtitle="PRs merged vs closed"
-              icon="✅"
-            />
-            {avgMergeTime && (
+          <section
+            className="metrics-overview-shell"
+            aria-labelledby="metrics-overview-heading"
+          >
+            <h2 id="metrics-overview-heading">Contribution overview</h2>
+            <p className="metrics-overview-intro">
+              These cards summarize public contribution data for the selected
+              organization. Select <strong>What this means</strong> on a card to
+              see how it is counted and where to go next. Some cards follow the
+              filters above; others cover all collected data.
+            </p>
+            <div className="metrics-overview">
               <MetricCard
-                title="Avg Merge Time"
-                value={avgMergeTime}
-                subtitle="Time to merge PRs"
-                icon="⏱️"
+                title="Total Contributions"
+                value={totalContributions.toLocaleString()}
+                subtitle={`In the last ${range === 'all' ? 'all time' : range + ' weeks'}`}
+                icon="🚀"
+                info={metricInfo.total_contributions}
               />
-            )}
-            {totalWorkflowRuns !== null && (
               <MetricCard
-                title="Workflow Runs"
-                value={totalWorkflowRuns.toLocaleString()}
-                subtitle={`GitHub Actions in the last ${range === 'all' ? 'all time' : range + ' weeks'}`}
-                icon="⚙️"
+                title="Active Contributors"
+                value={activeContributors}
+                subtitle={`Out of ${totalContributors} total contributors`}
+                icon="👥"
+                info={metricInfo.active_contributors}
               />
-            )}
-          </div>
+              <MetricCard
+                title="Repositories"
+                value={totalRepos}
+                subtitle={`Tracked for ${processedData.effectiveOrg}`}
+                icon="📦"
+                info={metricInfo.repositories}
+              />
+              <MetricCard
+                title="This Week"
+                value={thisWeekActivity}
+                subtitle={latestWeek ? `Week beginning ${latestWeek}` : 'Latest complete week'}
+                icon="⚡"
+                info={metricInfo.this_week}
+              />
+              <MetricCard
+                title="PR Success Rate"
+                value={`${prSuccessRate}%`}
+                subtitle="All collected weeks: merged ÷ closed"
+                icon="✅"
+                info={metricInfo.pr_success_rate}
+              />
+              {avgMergeTime && (
+                <MetricCard
+                  title="Avg Merge Time"
+                  value={avgMergeTime}
+                  subtitle="All collected merged PRs"
+                  icon="⏱️"
+                  info={metricInfo.avg_merge_time}
+                />
+              )}
+              {hasWorkflowRuns && (
+                <MetricCard
+                  title="Workflow Runs"
+                  value={totalWorkflowRuns.toLocaleString()}
+                  subtitle={`GitHub Actions in the last ${range === 'all' ? 'all time' : range + ' weeks'}`}
+                  icon="⚙️"
+                  info={metricInfo.workflow_runs}
+                />
+              )}
+            </div>
+          </section>
 
           <WhyOpen config={config} />
         </>
@@ -650,7 +700,8 @@ function App() {
       <div className="dashboard-grid">
         {view === 'dashboard' && (
           <>
-            <section className="chart-section">
+            {hasVisibleWeeks && (
+            <section className="chart-section" id="weekly-trend">
           <h2>Weekly Trend: {METRIC_OPTIONS.find(m => m.key === metric).label}</h2>
           <WeeklyChart data={processedData.chartData} />
           <div className="legend" aria-hidden>
@@ -680,65 +731,80 @@ function App() {
             })}
           </div>
             </section>
+            )}
 
-            <section className="leaderboard-section">
+            <section className="leaderboard-section" id="top-contributors">
               <h2>Top Contributors ({range === 'all' ? 'All Time' : `Last ${range} Weeks`})</h2>
               <Leaderboard items={processedData.leaderboard} onSelectAuthor={setSelectedAuthor} selectedAuthor={selectedAuthor} staffSet={processedData.staffSet} />
             </section>
 
-            <section className="chart-section">
+            {hasVisibleWeeks && (
+            <section className="chart-section" id="pr-success">
               <h2>PR Success Rate</h2>
               <PRSuccessChart data={processedData.filteredData} weeks={processedData.chartData.labels} selectedAuthor={selectedAuthor} />
             </section>
+            )}
 
-            <section className="chart-section">
+            {hasVisibleWeeks && (
+            <section className="chart-section" id="issues-vs-prs">
               <h2>Issues vs PRs Over Time</h2>
               <IssuesPRsRatioChart data={processedData.filteredData} weeks={processedData.chartData.labels} selectedAuthor={selectedAuthor} />
             </section>
+            )}
 
-            <section className="chart-section">
-              <h2>PR Merge Time & Size</h2>
-              <PRMetricsChart data={processedData.filteredData} weeks={processedData.chartData.labels} selectedAuthor={selectedAuthor} />
-            </section>
+            {hasPRDetails && (
+              <section className="chart-section" id="pr-merge-time">
+                <h2>PR Merge Time & Size</h2>
+                <PRMetricsChart data={processedData.filteredData} weeks={processedData.chartData.labels} selectedAuthor={selectedAuthor} />
+              </section>
+            )}
 
-            <section className="chart-section">
-              <h2>Repository Stars</h2>
-              <RepoStarsChart data={processedData.filteredData} />
-            </section>
+            {hasRepoStars && (
+              <section className="chart-section" id="repo-stars">
+                <h2>Repository Stars</h2>
+                <RepoStarsChart data={processedData.filteredData} />
+              </section>
+            )}
 
             {/* GitHub Actions Workflow Runs */}
-            <section className="chart-section">
-              <h2>GitHub Actions Workflow Runs</h2>
-              <WorkflowRunsChart data={processedData.filteredData} weeks={processedData.chartData.labels} />
-            </section>
+            {hasWorkflowRuns && (
+              <section className="chart-section" id="workflow-runs">
+                <h2>GitHub Actions Workflow Runs</h2>
+                <WorkflowRunsChart data={processedData.filteredData} weeks={processedData.chartData.labels} />
+              </section>
+            )}
 
             {/* Ecosyste.ms Enhanced Visualizations */}
-            {data.ecosystems && (
-              <>
-                <section className="chart-section">
-                  <h2>Community Engagement</h2>
-                  <CommunityEngagement data={processedData.filteredData} />
-                </section>
+            {hasCommunityEngagement && (
+              <section className="chart-section" id="community-engagement">
+                <h2>Community Engagement</h2>
+                <CommunityEngagement data={processedData.filteredData} />
+              </section>
+            )}
 
-                <section className="chart-section">
-                  <h2>Repository Health</h2>
-                  <RepositoryHealthChart data={processedData.filteredData} />
-                </section>
+            {hasRepositoryHealth && (
+              <section className="chart-section" id="repository-health">
+                <h2>Repository Health</h2>
+                <RepositoryHealthChart data={processedData.filteredData} />
+              </section>
+            )}
 
-                <section className="chart-section">
-                  <h2>Dependencies & Impact</h2>
-                  <DependencyHealthChart data={processedData.filteredData} />
-                </section>
-              </>
+            {hasDependencyHealth && (
+              <section className="chart-section" id="dependency-impact">
+                <h2>Dependencies & Impact</h2>
+                <DependencyHealthChart data={processedData.filteredData} />
+              </section>
             )}
 
             {/* Open Contributions Descriptors */}
-            {data.open_contributions && (
-              <section className="chart-section">
+            {hasOpenContributions && (
+              <section className="chart-section" id="open-contributions">
                 <h2>Open Contributions Descriptors</h2>
                 <OpenContributions data={processedData.filteredData} />
               </section>
             )}
+
+            <AboutMeasures />
           </>
         )}
 

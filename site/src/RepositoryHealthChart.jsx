@@ -29,14 +29,7 @@ ChartJS.register(
  */
 function RepositoryHealthChart({ data }) {
   if (!data || !data.ecosystems || !data.ecosystems.repositories || data.ecosystems.repositories.length === 0) {
-    return (
-      <div className="chart-container">
-        <h3>📊 Repository Health Scores</h3>
-        <p className="no-data">
-          No Ecosyste.ms data available yet. Enable <code>collectEcosystemsData</code> in <code>scripts/config.json</code> to collect repository health metrics.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   // Filter repos with health scores and sort by health (lowest first to highlight issues)
@@ -45,12 +38,7 @@ function RepositoryHealthChart({ data }) {
     .sort((a, b) => a.health_score - b.health_score);
 
   if (reposWithHealth.length === 0) {
-    return (
-      <div className="chart-container">
-        <h3>📊 Repository Health Scores</h3>
-        <p className="no-data">No health score data available</p>
-      </div>
-    );
+    return null;
   }
 
   // Take top 20 repos (lowest health scores to highlight issues)

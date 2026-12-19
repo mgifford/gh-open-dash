@@ -70,17 +70,7 @@ function OpenContributions({ data }) {
   const [showAll, setShowAll] = useState(false);
 
   if (!data || !data.open_contributions || data.open_contributions.length === 0) {
-    return (
-      <div className="chart-container">
-        <h3>📄 Open Contributions Descriptors</h3>
-        <p className="no-data">
-          No open-contributions data available yet. Enable{' '}
-          <code>collectOpenContributions</code> in{' '}
-          <code>scripts/config.json</code> to check tracked repos for{' '}
-          <code>.well-known/open-contributions.json</code> descriptors.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   const total = data.open_contributions.length;

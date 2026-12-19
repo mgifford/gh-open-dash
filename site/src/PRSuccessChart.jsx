@@ -25,7 +25,7 @@ ChartJS.register(
 
 function PRSuccessChart({ data, weeks, selectedAuthor = 'all' }) {
   if (!data || !weeks || weeks.length === 0) {
-    return <div className="chart-placeholder">No data available</div>;
+    return null;
   }
 
   // Calculate PR success rate (merged vs closed without merge)

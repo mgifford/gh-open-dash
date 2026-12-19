@@ -1,9 +1,10 @@
 import React from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { test, expect, describe, afterEach } from 'vitest';
 import Hero from '../Hero.jsx';
 import MetricCard from '../MetricCard.jsx';
 import WhyOpen from '../WhyOpen.jsx';
+import AboutMeasures from '../AboutMeasures.jsx';
 
 afterEach(() => {
   cleanup();
@@ -136,6 +137,37 @@ describe('MetricCard', () => {
     const trendEl = container.querySelector('.metric-trend');
     expect(trendEl.classList.contains('up')).toBe(true);
   });
+
+  test('does not render metric details when no explanation is provided', () => {
+    const { container } = render(<MetricCard title="PRs" value={1} />);
+    expect(container.querySelector('.metric-details')).toBeNull();
+  });
+
+  test('renders an expandable explanation with definition, scope and link', () => {
+    const info = {
+      what: 'Shows the number of things.',
+      how: 'Adds the matching things.',
+      why: 'It shows how many things happened.',
+      scope: 'Follows the Range control.',
+      link: { href: '#things', label: 'View the things' },
+    };
+    const { container } = render(<MetricCard title="Things" value={3} info={info} />);
+    const details = container.querySelector('details.metric-details');
+    const summary = container.querySelector('details.metric-details summary');
+
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(summary.textContent).toContain('What this means');
+    expect(summary.textContent).toContain('Things');
+    expect(screen.getByText('Shows the number of things.')).toBeDefined();
+    expect(screen.getByText('How it is counted')).toBeDefined();
+    expect(screen.getByText('Why it is here')).toBeDefined();
+    expect(screen.getByText('Follows the Range control.')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'View the things' }).getAttribute('href')).toBe('#things');
+
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -199,5 +231,24 @@ describe('WhyOpen', () => {
     const { container } = render(<WhyOpen config={config} />);
     const items = container.querySelectorAll('.why-item');
     expect(items.length).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AboutMeasures
+// ---------------------------------------------------------------------------
+
+describe('AboutMeasures', () => {
+  test('renders the collapsible guided explanation of available measures', () => {
+    const { container } = render(<AboutMeasures />);
+
+    expect(screen.getByRole('heading', { name: 'About these measures' })).toBeDefined();
+    const details = container.querySelector('details.about-measures-details');
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary').textContent).toContain('What this dashboard can measure');
+    expect(screen.getByText(/GitHub Actions workflow runs/i)).toBeDefined();
+    expect(screen.getByText(/Open contributions descriptors/i)).toBeDefined();
+    expect(screen.getByText(/Sections with no data to show are hidden/i)).toBeDefined();
   });
 });

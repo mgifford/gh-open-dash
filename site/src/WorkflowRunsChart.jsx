@@ -90,12 +90,7 @@ function WorkflowRunsChart({ data, weeks }) {
   }, [data, weeks]);
 
   if (!chartData) {
-    return (
-      <div className="chart-placeholder">
-        No workflow run data available yet. Enable <code>collectWorkflowRuns</code> in{' '}
-        <code>scripts/config.json</code> and re-run the data pipeline.
-      </div>
-    );
+    return null;
   }
 
   const options = {

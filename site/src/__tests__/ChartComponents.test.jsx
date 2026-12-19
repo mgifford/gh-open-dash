@@ -25,24 +25,19 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('WorkflowRunsChart', () => {
-  test('shows placeholder when no data provided', () => {
-    render(<WorkflowRunsChart />);
-    expect(screen.getByText(/No workflow run data available/i)).toBeDefined();
+  test('renders nothing when no data provided', () => {
+    const { container } = render(<WorkflowRunsChart />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when data has no workflow_runs property', () => {
-    render(<WorkflowRunsChart data={{}} />);
-    expect(screen.getByText(/No workflow run data available/i)).toBeDefined();
+  test('renders nothing when data has no workflow_runs property', () => {
+    const { container } = render(<WorkflowRunsChart data={{}} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when workflow_runs array is empty', () => {
-    render(<WorkflowRunsChart data={{ workflow_runs: [] }} />);
-    expect(screen.getByText(/No workflow run data available/i)).toBeDefined();
-  });
-
-  test('placeholder mentions how to enable collection', () => {
-    render(<WorkflowRunsChart data={{ workflow_runs: [] }} />);
-    expect(screen.getByText(/collectWorkflowRuns/i)).toBeDefined();
+  test('renders nothing when workflow_runs array is empty', () => {
+    const { container } = render(<WorkflowRunsChart data={{ workflow_runs: [] }} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('renders bar chart when valid data is provided', () => {
@@ -89,15 +84,15 @@ describe('WorkflowRunsChart', () => {
     expect(screen.getByTestId('bar-chart')).toBeDefined();
   });
 
-  test('shows placeholder when all data is filtered out by the weeks array', () => {
+  test('renders nothing when all data is filtered out by the weeks array', () => {
     const data = {
       workflow_runs: [
         { week_start: '2025-12-01', workflow_name: 'CI', run_count: 5 },
       ],
     };
     // Provide a non-empty weeks array that doesn't match any data
-    render(<WorkflowRunsChart data={data} weeks={['2025-11-01']} />);
-    expect(screen.getByText(/No workflow run data available/i)).toBeDefined();
+    const { container } = render(<WorkflowRunsChart data={data} weeks={['2025-11-01']} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('handles more than 8 workflows by adding an Other category', () => {
@@ -134,19 +129,19 @@ describe('PRSuccessChart', () => {
     ],
   };
 
-  test('shows placeholder when no data', () => {
-    render(<PRSuccessChart data={null} weeks={weeks} />);
-    expect(screen.getByText(/No data available/i)).toBeDefined();
+  test('renders nothing when no data', () => {
+    const { container } = render(<PRSuccessChart data={null} weeks={weeks} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when weeks is null', () => {
-    render(<PRSuccessChart data={data} weeks={null} />);
-    expect(screen.getByText(/No data available/i)).toBeDefined();
+  test('renders nothing when weeks is null', () => {
+    const { container } = render(<PRSuccessChart data={data} weeks={null} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when weeks array is empty', () => {
-    render(<PRSuccessChart data={data} weeks={[]} />);
-    expect(screen.getByText(/No data available/i)).toBeDefined();
+  test('renders nothing when weeks array is empty', () => {
+    const { container } = render(<PRSuccessChart data={data} weeks={[]} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('renders bar chart when data and weeks are provided', () => {
@@ -192,19 +187,19 @@ describe('IssuesPRsRatioChart', () => {
     ],
   };
 
-  test('shows placeholder when no data', () => {
-    render(<IssuesPRsRatioChart data={null} weeks={weeks} />);
-    expect(screen.getByText(/No data available/i)).toBeDefined();
+  test('renders nothing when no data', () => {
+    const { container } = render(<IssuesPRsRatioChart data={null} weeks={weeks} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when weeks is null', () => {
-    render(<IssuesPRsRatioChart data={data} weeks={null} />);
-    expect(screen.getByText(/No data available/i)).toBeDefined();
+  test('renders nothing when weeks is null', () => {
+    const { container } = render(<IssuesPRsRatioChart data={data} weeks={null} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when weeks array is empty', () => {
-    render(<IssuesPRsRatioChart data={data} weeks={[]} />);
-    expect(screen.getByText(/No data available/i)).toBeDefined();
+  test('renders nothing when weeks array is empty', () => {
+    const { container } = render(<IssuesPRsRatioChart data={data} weeks={[]} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('renders line chart when data and weeks are provided', () => {
@@ -228,19 +223,19 @@ describe('IssuesPRsRatioChart', () => {
 // ---------------------------------------------------------------------------
 
 describe('RepoStarsChart', () => {
-  test('shows placeholder when no data provided', () => {
-    render(<RepoStarsChart />);
-    expect(screen.getByText(/No repository star data available/i)).toBeDefined();
+  test('renders nothing when no data provided', () => {
+    const { container } = render(<RepoStarsChart />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when repo_stars is missing', () => {
-    render(<RepoStarsChart data={{}} />);
-    expect(screen.getByText(/No repository star data available/i)).toBeDefined();
+  test('renders nothing when repo_stars is missing', () => {
+    const { container } = render(<RepoStarsChart data={{}} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when repo_stars array is empty', () => {
-    render(<RepoStarsChart data={{ repo_stars: [] }} />);
-    expect(screen.getByText(/No repository star data available/i)).toBeDefined();
+  test('renders nothing when repo_stars array is empty', () => {
+    const { container } = render(<RepoStarsChart data={{ repo_stars: [] }} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('renders bar chart when data is provided', () => {
@@ -291,24 +286,24 @@ describe('PRMetricsChart', () => {
     ],
   };
 
-  test('shows placeholder when no data provided', () => {
-    render(<PRMetricsChart data={null} weeks={weeks} />);
-    expect(screen.getByText(/No PR details available/i)).toBeDefined();
+  test('renders nothing when no data provided', () => {
+    const { container } = render(<PRMetricsChart data={null} weeks={weeks} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when data has no pr_details', () => {
-    render(<PRMetricsChart data={{}} weeks={weeks} />);
-    expect(screen.getByText(/No PR details available/i)).toBeDefined();
+  test('renders nothing when data has no pr_details', () => {
+    const { container } = render(<PRMetricsChart data={{}} weeks={weeks} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when weeks is null', () => {
-    render(<PRMetricsChart data={data} weeks={null} />);
-    expect(screen.getByText(/No PR details available/i)).toBeDefined();
+  test('renders nothing when weeks is null', () => {
+    const { container } = render(<PRMetricsChart data={data} weeks={null} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows placeholder when weeks array is empty', () => {
-    render(<PRMetricsChart data={data} weeks={[]} />);
-    expect(screen.getByText(/No PR details available/i)).toBeDefined();
+  test('renders nothing when weeks array is empty', () => {
+    const { container } = render(<PRMetricsChart data={data} weeks={[]} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('renders line chart when data and weeks are provided', () => {

@@ -30,6 +30,22 @@ An open-source transparency dashboard inspired by cal.com/open and other open st
 
 To track and visualize engagement in open source projects over time, ensuring we are contributing back to the community with radical transparency.
 
+## Reading the dashboard
+
+The **Contribution overview** cards summarize the data in the current snapshot.
+Each card has a **What this means** disclosure that explains what the number
+shows, how it is counted, why it is on the dashboard, which controls affect it,
+and where to explore the related detail.
+
+The **About these measures** section lists the measures the dashboard currently
+shows and the optional measures it can collect, such as GitHub Actions workflow
+runs, repository health, dependency impact, and open-contributions descriptors.
+
+Sections with no data to display are hidden instead of showing setup messages.
+A section appears only when the current snapshot contains content for its
+chart. A value of zero can still be useful content, so a section is not hidden
+just because a count is zero.
+
 ## Quick Start
 
 ### For Organizations Wanting Their Own Dashboard
@@ -409,7 +425,7 @@ This project is committed to transparency about AI usage. Below is a record of A
 | [GitHub Copilot](https://github.com/features/copilot) (Coding Agent) | Claude Sonnet (via GitHub Copilot) | Used to write and refactor code, generate documentation, implement new features, and review pull requests throughout the development of this project. |
 | [GitHub Copilot](https://github.com/features/copilot) (Task Agent) | GPT-5 (via GitHub Copilot) | Used to implement data-pipeline improvements, update collector configuration, and revise project documentation during development. Not used at runtime. |
 | [Claude Code](https://claude.com/product/claude-code) | Claude (Anthropic) | Used to design and implement the company/team contribution attribution feature (collector, SQLite schema, metrics export, Companies/project-history dashboard UI), fix org-filtering and data-pipeline bugs, blend Ecosyste.ms dependent-repo data into the Impact Score, and update related documentation. Not used at runtime. |
-| DeepSeek Harness | deepseek-flash | Used to review the GraphQL repository-snapshot approach, add browser-side metrics caching, the incremental Ecosyste.ms refresh, combined created/closed activity searches with request accounting, and the related tests and documentation. Not used at runtime. |
+| DeepSeek Harness | deepseek-flash | Used to review the GraphQL repository-snapshot approach, add browser-side metrics caching, the incremental Ecosyste.ms refresh, combined created/closed activity searches with request accounting, the dashboard cleanup that hides empty sections and adds card explanations, and the related tests and documentation. Not used at runtime. |
 
 ### AI used during CI/CD or data collection
 

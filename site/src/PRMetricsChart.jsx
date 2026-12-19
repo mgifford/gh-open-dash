@@ -108,7 +108,7 @@ function PRMetricsChart({ data, weeks, selectedAuthor = 'all' }) {
   }, [data, weeks, selectedAuthor]);
 
   if (!chartData) {
-    return <div className="chart-placeholder">No PR details available yet. Data will appear after collection runs.</div>;
+    return null;
   }
 
   const options = {

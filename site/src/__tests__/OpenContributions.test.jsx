@@ -8,24 +8,19 @@ afterEach(() => {
 });
 
 describe('OpenContributions', () => {
-  test('shows no-data message when no data provided', () => {
-    render(<OpenContributions />);
-    expect(screen.getByText(/No open-contributions data available/i)).toBeDefined();
+  test('renders nothing when no data provided', () => {
+    const { container } = render(<OpenContributions />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows no-data message when data has no open_contributions property', () => {
-    render(<OpenContributions data={{}} />);
-    expect(screen.getByText(/No open-contributions data available/i)).toBeDefined();
+  test('renders nothing when data has no open_contributions property', () => {
+    const { container } = render(<OpenContributions data={{}} />);
+    expect(container.firstChild).toBeNull();
   });
 
-  test('shows no-data message when open_contributions array is empty', () => {
-    render(<OpenContributions data={{ open_contributions: [] }} />);
-    expect(screen.getByText(/No open-contributions data available/i)).toBeDefined();
-  });
-
-  test('no-data state mentions how to enable collection', () => {
-    render(<OpenContributions />);
-    expect(screen.getByText(/collectOpenContributions/i)).toBeDefined();
+  test('renders nothing when open_contributions array is empty', () => {
+    const { container } = render(<OpenContributions data={{ open_contributions: [] }} />);
+    expect(container.firstChild).toBeNull();
   });
 
   test('shows count of repos that publish a descriptor', () => {
